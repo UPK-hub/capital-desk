@@ -11,7 +11,10 @@
 $ErrorActionPreference = "Stop"
 
 # ----------------- Configuracion -----------------
-$umbralGB = @{ "C" = 60; "D" = 100 }   # avisa cuando el disco libre baje de esto
+$umbralGB = @{ "C" = 200; "D" = 300 }  # avisa cuando el disco libre baje de esto.
+# Los umbrales se fijan por VELOCIDAD DE LLENADO, no por porcentaje: C: crece ~165 GB/mes (tabla de tramas)
+# y D: entre 300 y 440 GB/mes (videos). Con estos valores el aviso llega con cerca de un mes de margen,
+# que alcanza para programar la ampliacion con ETB en vez de atenderla de urgencia. Nov-2026: C: 1550 GB, D: 2000 GB.
 $horasEntreAvisos = 6                  # no repetir el mismo aviso antes de N horas
 $puertoPostgres = 5433
 $urlApp = "http://localhost:3000/login"

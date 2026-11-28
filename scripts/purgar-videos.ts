@@ -17,11 +17,18 @@
  *
  * Opcional: --huerfanos borra también archivos sueltos en uploads/video-requests
  * que ya no están referenciados en la base (subidas que fallaron a medias).
+ *
+ * REGLA DE CUSTODIA: por defecto SOLO se borra lo que ya está replicado en el
+ * OneDrive de CapitalBus (odStatus = REPLICADO). Un video que no alcanzó a
+ * replicarse es la unica copia que existe, y fs.unlink no pasa por papelera: si
+ * se borra, no se recupera. Para volver al comportamiento viejo, que borra por
+ * fecha sin mirar la replica, hay que pedirlo a proposito con
+ * --sin-verificar-replica.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/prisma";
-import { VideoAttachmentKind } from "@prisma/client";
+import { OneDriveSyncStatus, VideoAttachmentKind } from "@prisma/client";
 import { getUploadsRoot, resolveUploadPath, normalizeUploadRelPath } from "@/lib/uploads";
 import { sendTelegramGroup } from "@/lib/telegram-notify";
 
@@ -68,6 +75,7 @@ async function walk(dir: string, out: { abs: string; size: number; mtime: Date }
 async function main() {
   const apply = process.argv.includes("--apply");
   const conHuerfanos = process.argv.includes("--huerfanos");
+  const sinVerificarReplica = process.argv.includes("--sin-verificar-replica");
   const avisar = process.argv.includes("--avisar");
   const antesRaw = arg("--antes");
   const diasRaw = arg("--dias");
@@ -96,15 +104,49 @@ async function main() {
   console.log(`Modo:      ${apply ? "APLICAR (borra archivos)" : "PRUEBA (no borra nada)"}`);
   console.log(`Corte:     videos subidos antes de ${cutoff.toISOString().slice(0, 10)}${retencionDias ? ` (retención de ${retencionDias} días)` : ""}`);
   console.log(`Uploads:   ${getUploadsRoot()}`);
-  console.log(`Huérfanos: ${conHuerfanos ? "sí, también se limpian" : "no (solo se informan)"}\n`);
+  console.log(`Huérfanos: ${conHuerfanos ? "sí, también se limpian" : "no (solo se informan)"}`);
+  console.log(
+    `Custodia:  ${sinVerificarReplica ? "SIN VERIFICAR la réplica (borra aunque no esté en OneDrive)" : "solo videos ya replicados en el OneDrive del cliente"}\n`
+  );
+
+  const baseWhere = {
+    kind: VideoAttachmentKind.VIDEO,
+    active: true,
+    createdAt: { lt: cutoff },
+  } as const;
 
   const attachments = await prisma.videoAttachment.findMany({
-    where: { kind: VideoAttachmentKind.VIDEO, active: true, createdAt: { lt: cutoff } },
+    where: sinVerificarReplica
+      ? baseWhere
+      : { ...baseWhere, odStatus: OneDriveSyncStatus.REPLICADO },
     select: { id: true, filePath: true, size: true, createdAt: true, requestId: true },
     orderBy: { createdAt: "asc" },
   });
 
   console.log(`Adjuntos de video candidatos: ${attachments.length}`);
+
+  // Lo que cumple la antigüedad pero NO está replicado: se conserva y se informa,
+  // porque en el servidor es la única copia que queda.
+  if (!sinVerificarReplica) {
+    const retenidos = await prisma.videoAttachment.groupBy({
+      by: ["odStatus"],
+      where: { ...baseWhere, NOT: { odStatus: OneDriveSyncStatus.REPLICADO } },
+      _count: { _all: true },
+      _sum: { size: true },
+    });
+    const totalRetenidos = retenidos.reduce((a, r) => a + r._count._all, 0);
+    if (totalRetenidos > 0) {
+      console.log(
+        `\nSe CONSERVAN ${totalRetenidos} videos que ya cumplen la antigüedad pero no están en OneDrive:`
+      );
+      for (const r of retenidos) {
+        console.log(
+          `  ${String(r.odStatus ?? "SIN ESTADO").padEnd(11)} ${String(r._count._all).padStart(5)} archivos   ${gb(Number(r._sum.size ?? 0)).padStart(10)}`
+        );
+      }
+      console.log("  Revisa la cola con: npm run onedrive:estado");
+    }
+  }
 
   const porMes = new Map<string, { n: number; bytes: number }>();
   let bytesEnDisco = 0;
