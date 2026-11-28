@@ -71,7 +71,8 @@
     "onedrive:recolocar": "tsx scripts/onedrive-recolocar.ts",
     "alarmas:inspect": "tsx scripts/inspect-alarma.ts",
     "mapa:generar": "tsx scripts/mapa-generar.ts",
-    "mapa:verificar": "tsx scripts/mapa-verificar.ts"
+    "mapa:verificar": "tsx scripts/mapa-verificar.ts",
+    "videos:listar-purga": "tsx scripts/listar-purga-videos.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

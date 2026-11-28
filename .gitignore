@@ -59,3 +59,6 @@ next-env.d.ts
 # Mapa base propio (se genera en el servidor, ver docs/mapa-propio.md)
 /tiles/
 /tools/
+
+# Archivos temporales de trabajo (no forman parte del proyecto)
+.basura/
